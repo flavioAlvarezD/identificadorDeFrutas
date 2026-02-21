@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Identificador de Frutas</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background-color: #222;
+            color: #fff;
+        }
+        #canvas {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            max-width: 100%;
+            max-height: 100%;
+        }
+        #watermark {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            font-size: 16px;
+            color: #ccc;
+        }
+        #fruits-list {
+            position: absolute;
+            bottom: 50px;
+            left: 10px;
+            font-size: 14px;
+            color: #27c827;
+        }
+        #future-fruits {
+            position: absolute;
+            bottom: 30px;
+            left: 10px;
+            font-size: 12px;
+            color: #27c827;
+        }
+    </style>
+</head>
+<body>
+    <video id="video" autoplay playsinline style="display:none;"></video>
+    <canvas id="canvas"></canvas>
+    <div id="fruits-list">V1.5 Identifica: mango, manzana roja, pera y plátano</div>
+    <div id="future-fruits">Trabajando en; naranja y mandarina</div>
+    <div id="watermark">Developed by Flavio Alvarez</div>
+
+    <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+        canvas.width = 1280;
+        canvas.height = 960;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Activar webcam
+    navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => {
+            video.srcObject = stream;
+            video.play();
+        })
+        .catch(err => {
+            alert("Error accediendo a la webcam");
+            console.error(err);
+        });
+
+    async function sendFrame() {
+        if (video.readyState !== 4) return;
+
+        // Canvas temporal para enviar al backend
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = 640;
+        tempCanvas.height = 480;
+        const tempCtx = tempCanvas.getContext('2d');
+        tempCtx.drawImage(video, 0, 0, 640, 480);
+
+        const dataUrl = tempCanvas.toDataURL('image/jpeg');
+        const base64 = dataUrl.split(',')[1];
+
+        try {
+            const response = await fetch('/predict', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: base64 })
+            });
+
+            const result = await response.json();
+            draw(result);
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    function draw(result) {
+        // 🔥 DIBUJAR VIDEO PRIMERO
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        const colors = {
+                        "pera": "#47de59",
+                        "manzana": "#d6180b",
+                        "manzana roja": "#d6180b",
+                        "naranja": "#0adeff",
+                        "mango": "#a90aff",
+                        "platano": "#ffeb0a",
+                        "plátano": "#ffeb0a",
+                        "mandarina": "#ff6c0a"
+                        };
+
+        if (!result || !result.detections) return;
+
+        const scaleX = canvas.width / 640;
+        const scaleY = canvas.height / 480;
+
+        result.detections.forEach(det => {
+            const { x1, y1, x2, y2, label, confidence } = det;
+
+            const color = colors[label.toLowerCase()] || "#ff0000";
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(
+                x1 * scaleX,
+                y1 * scaleY,
+                (x2 - x1) * scaleX,
+                (y2 - y1) * scaleY
+            );
+
+            ctx.fillStyle = color;
+            ctx.font = "20px Arial";
+            ctx.fillText(
+                `${label} ${(confidence * 100).toFixed(1)}%`,
+                x1 * scaleX,
+                y1 * scaleY - 5
+            );
+        });
+    }
+
+    // Loop continuo
+    setInterval(sendFrame, 200);
+</script>
+</body>
+</html>
